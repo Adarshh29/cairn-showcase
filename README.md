@@ -12,6 +12,21 @@ Bring the AI you already use: Claude, ChatGPT or Cursor. Cairn gives it real too
 
 > Live beta, being tested with partner clients. This repo shows how Cairn is built. The source code is private, and I'm happy to walk you through it.
 
+## Tech stack
+
+| Part | Built with | What it does in Cairn |
+|---|---|---|
+| **Language** | TypeScript, Node.js 22 | Strict types across the server, edge, command line and analytics script |
+| **API and dashboard** | Hono, zod | One server runs the API, dashboard and agent tools. Outside input is checked before it's used |
+| **Agent access** | MCP, OAuth 2.1 with PKCE | How Claude, ChatGPT and Cursor connect and use the 46 tools |
+| **Database** | SQLite today, PostgreSQL (Neon) with row-level security in staging, Drizzle | Sites, changes, analytics and the audit log |
+| **Customer sites** | Astro, git | Every site is a plain Astro project, with a branch for each change |
+| **Edge** | Cloudflare Workers, KV, R2, Queues, Durable Objects (in staging) | Serving sites, A/B tests, forms, analytics and background jobs |
+| **GitHub** | GitHub App | Opens pull requests in a customer's own repo and reads their previews |
+| **Landing page** | Astro, React, GSAP, Motion | Cairn's own website |
+| **Testing and CI** | GitHub Actions, PGlite, Postgres 16, Miniflare | Runs the tests, then builds and boots the real Docker image |
+| **Hosting** | Docker, Railway, Vercel | The app on Railway, the landing page on Vercel |
+
 ## Agents can draft. Only people can ship.
 
 ![An agent's change moves from branch to preview to review. A person publishes it. If the agent tries to publish, the server refuses.](https://raw.githubusercontent.com/Adarshh29/Adarshh29/main/cairn/change-loop.png)
@@ -105,10 +120,6 @@ More of these in the [case study](https://adarshsingh.net/engineering/cairn/#bro
 ![A headline test where version B is ahead but not proven yet](https://adarshsingh.net/media/cairn/13-experiments.webp)
 
 *Prototype screens with sample data.*
-
-## Built with
-
-TypeScript, Node.js, Hono, MCP, OAuth 2.1, zod, SQLite, PostgreSQL, Drizzle, Astro, Cloudflare Workers, Docker and GitHub Actions.
 
 ---
 
