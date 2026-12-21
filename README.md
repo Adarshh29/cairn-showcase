@@ -14,6 +14,8 @@ Bring the AI you already use: Claude, ChatGPT or Cursor. Cairn gives it real too
 
 ## Tech stack
 
+Curious why I picked each one? [Why this stack](WHY-THIS-STACK.md)
+
 | Part | Built with | What it does in Cairn |
 |---|---|---|
 | **Language** | TypeScript, Node.js 22 | Strict types across the server, edge, command line and analytics script |
