@@ -2,13 +2,15 @@
 
 **Your AI runs your website.**
 
-Bring the AI you already use: Claude, ChatGPT or Cursor. Cairn gives it real tools for your site, so it can ship pages, run A/B tests, read the analytics and fix SEO. You approve what goes live.
+Bring the AI you already use: Claude, ChatGPT or Cursor. Cairn gives it real tools for your site, so it can ship pages, run A/B tests, read the analytics and fix SEO. Every change is a draft with a live preview, and you approve what goes live.
 
-**[See it live](https://cairn-web-nine.vercel.app/)** · **[Read the full case study](https://adarshsingh.net/engineering/cairn/)**
+**[See it live](https://cairn-web-nine.vercel.app/)** · **[Case study](https://adarshsingh.net/engineering/cairn/)** · **[Concept lab](https://adarshsingh.net/engineering/cairn/lab/)**
 
 ![An agent's change, ready for review next to a live preview](https://adarshsingh.net/media/cairn/09-preview.webp)
 
-> This repo shows how Cairn is built. The source code is private.
+*The next interface, shown with sample data.*
+
+> Live beta, being tested with partner clients. This repo shows how Cairn is built. The source code is private, and I'm happy to walk you through it.
 
 ## Agents can draft. Only people can ship.
 
@@ -23,16 +25,28 @@ If an agent tries to publish, the server says no. That rule lives in the code, n
 ![People and agents reach one control plane, which works with the database, git repos and immutable deployments. The edge serves visitors.](https://raw.githubusercontent.com/Adarshh29/Adarshh29/main/cairn/architecture-today.png)
 
 - **46 tools, one gate.** Every call from MCP, REST or a playbook goes through the same permission check and lands in the audit log, with the agent's reason.
-- **Your site stays yours.** It's a plain Astro project. Cairn can also work inside your own GitHub repo through pull requests.
-- **A/B tests without flicker.** The server picks the version before the page loads, and Cairn won't call a winner before the numbers support it.
+- **Your site stays yours.** It's a plain Astro project. Cairn can also work inside your own GitHub repo: it opens pull requests and reads the preview from your CI.
+- **A/B tests without flicker.** The server picks the version before the page loads.
 
-![A headline test that isn't proven yet, with sample data](https://adarshsingh.net/media/cairn/13-experiments.webp)
+## What's live, and what's next
+
+| | |
+|---|---|
+| **Live** | 46 MCP tools, permission checks and audit log, a branch and preview per change, publish and instant rollback, review with diffs and comments, Google and GitHub sign-in, OAuth 2.1 for agents, forms, CMS, cookieless analytics with AI-crawler tracking, A/B tests, 9 growth playbooks, site import, GitHub connected mode, Claude Code plugin |
+| **In staging** | PostgreSQL with row-level security, the edge on Cloudflare Workers, deployments on R2, queues with retries, Durable Objects for locking, a build sandbox per change |
+| **Planned** | Custom domains, Google Search Console data in the SEO audit, dashboard pages for AI visibility and funnels |
+
+![The next version runs on Cloudflare, with labels for what is built, in staging and planned.](https://raw.githubusercontent.com/Adarshh29/Adarshh29/main/cairn/architecture-next.png)
+
+One server was the right way to start, but if it goes down, everything goes down. So Cairn is moving to Cloudflare one piece at a time. New code merges switched off, runs in staging, then gets switched on workspace by workspace.
 
 ## Problems I enjoyed solving
 
 ### Two people press Publish at the same moment
 
-Only one can win. A single conditional update claims the change, and the second request finds nothing left to claim. If the winner crashes, its claim expires and the change goes back to review.
+Making the database layer async turned safe code into a race: two requests could both read "in review", then both publish.
+
+Now a single conditional update claims the change, and the database picks the winner. The second request finds nothing left to claim. If the winner crashes, its claim expires and the change goes back to review.
 
 ```sql
 UPDATE changes SET status = 'publishing', updated_at = ?
@@ -40,7 +54,21 @@ WHERE id = ? AND (status IN ('open', 'in_review')
    OR (status = 'publishing' AND updated_at < ?))  -- claim expired
 ```
 
-That was one of **16 race conditions** I found and closed. In another test, 60 previews at once against a limit of 50 let exactly 50 through.
+That was one of **16 race conditions** I found and closed in the same change.
+
+### The bug that would have made a new workspace on every restart
+
+At startup, Cairn asked the database for "the first workspace". Once each customer's rows were locked down, that question correctly came back empty, so every restart would have created another default workspace.
+
+A test rule caught it on its first run: any query that doesn't say which workspace it's for fails loudly. The few questions that really need to look across customers now go through one small, separate module.
+
+### One address, many spellings
+
+A security review showed that an internal address could be written in an unusual IPv6 form and slip past a check that only looked at the text. A site import could then have reached places it shouldn't.
+
+The fix was to compare the address itself, not how it's spelled, and to check again on every redirect.
+
+That review was done by a separate AI agent I set loose on Cairn. It found 14 issues. Every critical and high one is fixed, and the exploit tests run on every pull request.
 
 ### Forty sites publish in the same minute
 
@@ -48,29 +76,39 @@ That was one of **16 race conditions** I found and closed. In another test, 60 p
 
 Today the waiting line lives in memory, so a restart would lose it. The new version is a durable queue: workers borrow a job, confirm it only when it's done, and a job that keeps failing is set aside for a person to look at. It's running in staging.
 
-### Letting an AI attack it
+## Numbers
 
-I had a separate AI agent try to break Cairn. It found 14 issues. Every critical and high one is fixed, each guarded by an exploit test that runs on every pull request.
+| | |
+|---|---|
+| **0** | ways for an agent to publish, roll back or change where form data goes |
+| **60 → 50** | 60 previews at once against a limit of 50 a day: exactly 50 got through |
+| **3** | database engines the test suites run on: SQLite, PGlite and Postgres 16 |
+| **26+** | exploit tests on every pull request |
+| **28** | steps in the end-to-end test, driven by a real MCP client |
+| **10+ min → ~11 s** | a data copy, after sending 500 rows at a time instead of one. The slow run was Pune to a US database, the fast one local |
 
-## What broke
+## What else broke
 
 | What happened | What I learned |
 |---|---|
 | Production wouldn't start after a database change, though every test passed | Test the thing you ship. CI now builds and boots the real image |
-| A data copy from Pune to a US database ran for 10+ minutes | 8,000 round trips add up. Batching brought the same run down to about 11 seconds locally |
 | Postgres tests failed at random in CI | The sandbox clean-up was killing the database, because both used the same user ID |
 
 More of these in the [case study](https://adarshsingh.net/engineering/cairn/#broke).
 
-## Where it's going
+## A look at the next interface
 
-![The next version runs on Cloudflare, with labels for what is built, in staging and planned.](https://raw.githubusercontent.com/Adarshh29/Adarshh29/main/cairn/architecture-next.png)
+| Only a person can publish | Analytics |
+|---|---|
+| ![The publish dialog, with the number of files changed and all checks passing](https://adarshsingh.net/media/cairn/10-publish-modal.webp) | ![Visitors, bookings and AI crawler reads](https://adarshsingh.net/media/cairn/12-analytics.webp) |
 
-One server was the right way to start, but if it goes down, everything goes down. So Cairn is moving to Cloudflare, one piece at a time.
+![A headline test where version B is ahead but not proven yet](https://adarshsingh.net/media/cairn/13-experiments.webp)
 
-**Status:** live beta, being tested with partner clients. The labels in the diagram show what's built, in staging or still planned.
+*Prototype screens with sample data.*
 
-**Built with** TypeScript, Node.js, Hono, MCP, OAuth 2.1, PostgreSQL, SQLite, Astro, Docker, Cloudflare Workers and GitHub Actions.
+## Built with
+
+TypeScript, Node.js, Hono, MCP, OAuth 2.1, zod, SQLite, PostgreSQL, Drizzle, Astro, Cloudflare Workers, Docker and GitHub Actions.
 
 ---
 
